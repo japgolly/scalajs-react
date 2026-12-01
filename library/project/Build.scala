@@ -178,7 +178,10 @@ object ScalaJsReact {
     .dependsOn(coreBundleCallback, extra, extraExtMonocle3, ghpagesMacros)
     .configure(commonSettings, preventPublication, hasNoTests)
     .settings(
-      libraryDependencies += Dep.macrotaskExecutor.value,
+      libraryDependencies ++= Seq(
+        Dep.macrotaskExecutor.value,
+        Dep.monocle3Macros.value,
+      ),
       scalaJSUseMainModuleInitializer := true,
       Compile / mainClass := Some("ghpages.GhPages"),
       Compile / fullOptJS / artifactPath := file("ghpages/res/ghpages.js"),
