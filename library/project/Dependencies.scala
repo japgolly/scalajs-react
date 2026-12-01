@@ -10,15 +10,15 @@ object Dependencies {
 
     // Externally observable
     val cats                  = "2.13.0"
-    val catsEffect            = "3.7.0"
+    val catsEffect            = "3.7.1"
     val microlibs             = "4.2.1"
     val monocle2              = "2.1.0"
     val monocle3              = "3.3.0"
     val scala2                = "2.13.18"
-    val scala3                = "3.3.7"
+    val scala3                = "3.3.8"
     val scalaJsDom            = "2.8.1"
     val sourcecode            = "0.4.4"
-    val testingLibraryDomJs   = "10.4.1"
+    val testingLibraryDomJs   = "10.4.2"
 
     // Internal
     val betterMonadicFor      = "0.3.1"
@@ -50,6 +50,7 @@ object Dependencies {
     val microlibsTypes       = Def.setting("com.github.japgolly.microlibs" %%% "types"                                   % Ver.microlibs)
     val monocle2             = Def.setting("com.github.julien-truffaut"    %%% "monocle-core"                            % Ver.monocle2 cross CrossVersion.for3Use2_13 excludeAll(ExclusionRule(organization = "org.typelevel")))
     val monocle3             = Def.setting("dev.optics"                    %%% "monocle-core"                            % Ver.monocle3)
+    val monocle3Macros       = Def.setting("dev.optics"                    %%% "monocle-macro"                           % Ver.monocle3)
     val nyayaGen             = Def.setting("com.github.japgolly.nyaya"     %%% "nyaya-gen"                               % Ver.nyaya)
     val nyayaProp            = Def.setting("com.github.japgolly.nyaya"     %%% "nyaya-prop"                              % Ver.nyaya)
     val nyayaTest            = Def.setting("com.github.japgolly.nyaya"     %%% "nyaya-test"                              % Ver.nyaya)

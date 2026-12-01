@@ -451,7 +451,7 @@ trait HtmlAttrs {
       *
       * Authors MUST set the value of aria-rowcount to an integer equal to the number of rows in the full table. If the total number of rows is unknown, authors MUST set the value of aria-rowcount to -1 to indicate that the value should not be calculated by the user agent.
       */
-    def rowCount = VdomAttr[String]("aria-rowcount")
+    def rowCount = VdomAttr[Int]("aria-rowcount")
 
     /** Defines an element's row index or position with respect to the total number of rows within a table, grid, or treegrid. See related aria-rowcount and aria-rowspan.
       *
@@ -679,6 +679,9 @@ trait HtmlAttrs {
   final def controls = VdomAttr[Boolean]("controls")
 
   final def coords = VdomAttr("coords")
+
+  /** @since 4.1.0 / React 19.3.0 */
+  final def credentialless = VdomAttr[Boolean]("credentialless")
 
   final def crossOrigin = VdomAttr("crossOrigin")
 
@@ -941,7 +944,7 @@ trait HtmlAttrs {
 
   final def onAuxClick = Attr.Event.mouse("onAuxClick")
 
-  final def onAuxClickCapture = Attr.Event("onAuxClickCapture")
+  final def onAuxClickCapture = Attr.Event.mouse("onAuxClickCapture")
 
   final def onBeforeInput = Attr.Event.base("onBeforeInput")
 
@@ -1066,6 +1069,12 @@ trait HtmlAttrs {
   final def onFocus = Attr.Event.focus("onFocus")
 
   final def onFocusCapture = Attr.Event.focus("onFocusCapture")
+
+  /** @since 4.1.0 / React 19.3.0 */
+  final def onFullscreenChange = Attr.Event.base("onFullscreenChange")
+
+  /** @since 4.1.0 / React 19.3.0 */
+  final def onFullscreenError = Attr.Event.base("onFullscreenError")
 
   final def onInput = Attr.Event.form("onInput")
 

@@ -15,9 +15,42 @@ object AsyncCallback {
 
   type UnderlyingRepr[+A] = State => (Try[A] => Callback) => Callback
 
-  final class State {
+  class State {
     var cancelled       = false
+    var ec              = null: ExecutionContext
     val cancelCallbacks = new js.Array[js.UndefOr[UnderlyingRepr[Unit]]]
+
+    /** Whether cancellation has actually taken effect and `onCancel` finalisers have been triggered.
+      *
+      * Whereas [[cancelled]] indicates that cancellation was requested (which may be deferred while `masks > 0`),
+      * `finalised` only becomes `true` once `performCancel()` runs at an unmasked boundary (`masks == 0`), halting
+      * normal continuation execution and ensuring `onCancel` finalisers are executed at most once.
+      */
+    var finalised = false
+
+    /** Nesting depth of `uncancelable` regions.
+      *
+      * Incremented on entering `uncancelable` (or when running `onCancel` finalisers) and decremented on exit
+      * or inside a matching `Poll` block.
+      *
+      * While `masks > 0`, cancellation is suppressed (`shouldFinalise` is `false`): if `cancelled` becomes `true`,
+      * execution continues until the outermost `uncancelable` region exits and `masks` returns to `0`, at which point
+      * `performCancel()` is invoked.
+      *
+      * The current depth is also captured by `uncancelable` to identify lexical `Poll` scopes (`s.masks == id`) so
+      * that `poll` only unmasks when invoked at the exact nesting level that created it.
+      */
+    var masks = 0
+
+    def shouldFinalise: Boolean =
+      cancelled && (masks == 0)
+
+    def performCancel(): Unit =
+      if (!finalised) {
+        cancelled = true
+        finalised = true
+        cancelCallback.foreach(_.runNow())
+      }
 
     def onCancel(f: AsyncCallback[Unit]): Int = {
       cancelCallbacks.addOne(f.underlyingRepr)
@@ -30,19 +63,38 @@ object AsyncCallback {
     def cancelCallback: Option[Callback] = {
       val it = cancelCallbacks.iterator.filter(_.isDefined)
       Option.when(it.nonEmpty) {
-        it.map(u => new AsyncCallback(u.get).toCallback.reset).reduce(_ << _)
+        val ac = it.map(u => AsyncCallback.suspend(new AsyncCallback(u.get)).attempt.void).reduce(_ << _)
+        val s = new State
+        s.masks = 1
+        ac.underlyingRepr(s)(defaultCompleteWith)
       }
     }
 
     def cancelably(c: => Callback): Callback =
-      Callback.suspend(Callback.unless(cancelled)(c))
+      Callback.suspend {
+        if shouldFinalise then
+          Callback(performCancel())
+        else
+          c
+      }
   }
 
+  /** Cancels the current [[AsyncCallback]] computation, running any registered `onCancel` callbacks.
+    *
+    * Once cancelled, the computation halts and will never invoke its completion continuation
+    * (meaning downstream `map`/`flatMap`/`finallyRun` callbacks will not run, and conversions via
+    * `asCallbackToFuture` / `asCallbackToJsPromise` will never resolve).
+    */
   def cancel: AsyncCallback[Unit] =
-    new AsyncCallback[Unit](s => {
-      s.cancelled = true
-      unit.underlyingRepr(s)
-    })
+    new AsyncCallback[Unit](s => g =>
+      Callback.suspend {
+        s.cancelled = true
+        if s.masks == 0 then
+          Callback(s.performCancel())
+        else
+          g(tryUnit)
+      }
+    )
 
   private[AsyncCallback] val newState: CallbackTo[State] =
     CallbackTo(new State)
@@ -181,24 +233,34 @@ object AsyncCallback {
         case 0 => AsyncCallback.unit
         case 1 => AsyncCallback.suspend(f(as(0))).void
         case n =>
-          var error = Option.empty[Throwable]
-          val latch = countDownLatch(n).runNow()
+          new AsyncCallback(s => g => s.cancelably(Callback {
+            var error = Option.empty[Throwable]
+            val latch = countDownLatch(n).runNow()
 
-          def onTaskComplete(r: Try[B]): Callback =
-            Callback {
-              r match {
-                case Success(_) =>
-                case Failure(e) => error = Some(e)
-              }
-            } >> latch.countDown
+            for (a <- as) {
+              var completed = false
+              val onTaskComplete: Try[B] => Callback =
+                r => Callback {
+                  r match {
+                    case Success(_) =>
+                    case Failure(e) => if (error.isEmpty) error = Some(e)
+                  }
+                  if (!completed) {
+                    completed = true
+                    latch.countDown.runNow()
+                  }
+                }
 
-          for (a <- as)
-            AsyncCallback.suspend(f(a))
-              .attemptTry
-              .flatMapSync(onTaskComplete)
+              AsyncCallback.suspend(f(a))
+                .underlyingRepr(s)(onTaskComplete)
+                .handleError(e => onTaskComplete(Failure(e)))
+                .runNow()
+            }
+
+            (latch.await >> throwExceptionWhenDefined(error))
+              .underlyingRepr(s)(g)
               .runNow()
-
-          latch.await >> throwExceptionWhenDefined(error)
+          }))
       }
     }
 
@@ -256,7 +318,7 @@ object AsyncCallback {
       _ <- AsyncCallback(p.onComplete)
     } yield ()
 
-  private[react] inline def debounce[A](inline delayMs: Long, inline self: AsyncCallback[A])(implicit timer: Timer): AsyncCallback[A] =
+  private[react] def debounce[A](delayMs: Long, self: AsyncCallback[A])(implicit timer: Timer): AsyncCallback[A] =
     if (delayMs <= 0)
       self
     else {
@@ -264,7 +326,7 @@ object AsyncCallback {
       suspend(f(()))
     }
 
-  private inline def _debounce[A, B](inline delayMs: Long, inline f: A => AsyncCallback[B])(using timer: Timer): A => AsyncCallback[B] = {
+  private def _debounce[A, B](delayMs: Long, f: A => AsyncCallback[B])(using timer: Timer): A => AsyncCallback[B] = {
     var prev = Option.empty[timer.Handle]
     var invocationNum = 0
 
@@ -275,10 +337,9 @@ object AsyncCallback {
       def run(): Unit = {
         prev = None
         val curInvocationNum = invocationNum
-        f(a).tap { b =>
-          if (invocationNum == curInvocationNum)
-            completePromise(Success(b)).runNow()
-        }.toCallback.runNow()
+        f(a).completeWith { b =>
+          Callback.when(invocationNum == curInvocationNum)(completePromise(b))
+        }.runNow()
       }
 
       prev.foreach(timer.cancel)
@@ -327,7 +388,7 @@ object AsyncCallback {
     private var _complete = false
 
     def complete: Callback =
-      completePromise.finallyRun(Callback { _complete = true })
+      Callback { _complete = true } >> completePromise
 
     def isComplete: CallbackTo[Boolean] =
       CallbackTo(_complete)
@@ -620,7 +681,7 @@ object AsyncCallback {
   *
   * @tparam A The type of data asynchronously produced on success.
   */
-final class AsyncCallback[+A] private[AsyncCallback] (val underlyingRepr: AsyncCallback.UnderlyingRepr[A]) extends AnyVal { self =>
+final class AsyncCallback[+A](val underlyingRepr: AsyncCallback.UnderlyingRepr[A]) extends AnyVal { self =>
 
   def completeWith(f: Try[A] => Callback): Callback =
     AsyncCallback.newState.flatMap(underlyingRepr(_)(f))
@@ -637,11 +698,13 @@ final class AsyncCallback[+A] private[AsyncCallback] (val underlyingRepr: AsyncC
       s.cancelably {
         underlyingRepr(s) {
           case Success(a) =>
-            catchAll(f(a)) match {
-              case Success(next) => s.cancelably(next.underlyingRepr(s)(g))
-              case Failure(e)    => g(Failure(e))
+            s.cancelably {
+              catchAll(f(a)) match {
+                case Success(next) => next.underlyingRepr(s)(g)
+                case Failure(e)    => g(Failure(e))
+              }
             }
-          case Failure(e) => g(Failure(e))
+          case Failure(e) => s.cancelably(g(Failure(e)))
         }
       }
     )
@@ -758,31 +821,50 @@ final class AsyncCallback[+A] private[AsyncCallback] (val underlyingRepr: AsyncC
     }))))
 
   def handleError[AA >: A](f: Throwable => AsyncCallback[AA]): AsyncCallback[AA] =
-    new AsyncCallback(s => g => underlyingRepr(s) {
-      case r@ Success(_) => g(r)
-      case Failure(t)    => f(t).underlyingRepr(s)(g)
-    })
+    new AsyncCallback(s => g =>
+      s.cancelably {
+        underlyingRepr(s) {
+          case r@ Success(_) => s.cancelably(g(r))
+          case Failure(t)    =>
+            s.cancelably {
+              catchAll(f(t)) match {
+                case Success(next) => next.underlyingRepr(s)(g)
+                case Failure(e)    => g(Failure(e))
+              }
+            }
+        }
+      }
+    )
 
   def maybeHandleError[AA >: A](f: PartialFunction[Throwable, AsyncCallback[AA]]): AsyncCallback[AA] =
-    new AsyncCallback(s => g => underlyingRepr(s) {
-      case r@ Success(_) => g(r)
-      case l@ Failure(t) => f.lift(t) match {
-        case Some(n) => n.underlyingRepr(s)(g)
-        case None    => g(l)
+    new AsyncCallback(s => g =>
+      s.cancelably {
+        underlyingRepr(s) {
+          case r@ Success(_) => s.cancelably(g(r))
+          case l@ Failure(t) =>
+            s.cancelably {
+              catchAll(f.lift(t)) match {
+                case Success(Some(n)) => n.underlyingRepr(s)(g)
+                case Success(None)    => g(l)
+                case Failure(e)       => g(Failure(e))
+              }
+            }
+        }
       }
-    })
+    )
 
   /** Return a version of this callback that will only execute once, and reuse the result for all
     * other invocations.
     */
   def memo(): AsyncCallback[A] = {
-    var result: Option[AsyncCallback[A]] = None
-    def set(r: AsyncCallback[A]) = {result = Some(r); r}
+    var result = Option.empty[AsyncCallback[A]]
     AsyncCallback.suspend {
       result.getOrElse {
-        val first = attemptTry.flatMap(t => AsyncCallback.suspend(set(AsyncCallback.const(t))))
-        val promise = first.unsafeToJsPromise()
-        result getOrElse set(AsyncCallback.fromJsPromise(promise))
+        val p = new SyncPromise[A]
+        val ac = AsyncCallback(p.onComplete)
+        result = Some(ac)
+        completeWith(p.complete).handleError(e => p.complete(Failure(e))).runNow()
+        ac
       }
     }
   }
@@ -874,7 +956,7 @@ final class AsyncCallback[+A] private[AsyncCallback] (val underlyingRepr: AsyncC
         Callback {
           limited(ta => f(ta.map(Some(_)))) match {
             case Some(cb) => cb.runNow()
-            case None     => f(miss)
+            case None     => f(miss).runNow()
           }
         }
       }
@@ -907,7 +989,11 @@ final class AsyncCallback[+A] private[AsyncCallback] (val underlyingRepr: AsyncC
     */
   def logAround(message: Any, optionalParams: Any*): AsyncCallback[A] = {
     def log(prefix: String) = Callback.log(prefix + message, optionalParams: _*).asAsyncCallback
-    log("→  Starting: ") *> this <* log(" ← Finished: ")
+    for {
+      _ <- log("→  Starting: ")
+      a <- this
+      _ <- log(" ← Finished: ")
+    } yield a
   }
 
   /** Logs the result of this callback as it completes. */
@@ -1049,11 +1135,15 @@ final class AsyncCallback[+A] private[AsyncCallback] (val underlyingRepr: AsyncC
     */
   def sync: CallbackTo[Either[AsyncCallback[A], A]] =
     CallbackTo {
-      var result = Option.empty[A]
-      val promise = tap(a => result = Some(a)).asCallbackToJsPromise.runNow()
+      var result = Option.empty[Try[A]]
+      val p = new SyncPromise[A]
+      completeWith { t =>
+        p.complete(t) >> Callback { result = Some(t) }
+      }.runNow()
       result match {
-        case Some(a) => Right(a)
-        case None    => Left(AsyncCallback.fromJsPromise(promise))
+        case Some(Success(a)) => Right(a)
+        case Some(Failure(e)) => throw e
+        case None             => Left(AsyncCallback(p.onComplete))
       }
     }
 
@@ -1156,8 +1246,8 @@ final class AsyncCallback[+A] private[AsyncCallback] (val underlyingRepr: AsyncC
   def onCancel(f: AsyncCallback[Unit]): AsyncCallback[A] =
     new AsyncCallback(s => {
       val i = s.onCancel(f)
-      self
-        .map { a => s.unCancel(i); a }
-        .underlyingRepr(s)
+      val u = self.underlyingRepr(s)
+      val uncancel = Callback(s.unCancel(i))
+      g => u(t => Callback.suspend(Callback.unless(s.finalised)(uncancel >> g(t))))
     })
 }

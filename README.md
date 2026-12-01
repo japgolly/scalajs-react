@@ -4,7 +4,7 @@ scalajs-react
 [![Build Status](https://github.com/japgolly/scalajs-react/actions/workflows/ci.yml/badge.svg)](https://github.com/japgolly/scalajs-react/actions/workflows/ci.yml)
 [![Gitter](https://badges.gitter.im/Join%20Chat.svg)](https://gitter.im/japgolly/scalajs-react?utm_source=badge&utm_medium=badge&utm_campaign=pr-badge&utm_content=badge)
 
-Lifts Facebook's [React](https://facebook.github.io/react/) library into [Scala.js](http://www.scala-js.org/) and endeavours to make it as type-safe and Scala-friendly as possible.
+Lifts Facebook's [React](https://react.dev/) library into [Scala.js](http://www.scala-js.org/) and endeavours to make it as type-safe and Scala-friendly as possible.
 
 Provides (opt-in) support for pure functional programming, with additional modules for
 [Cats](https://typelevel.org/cats),
@@ -37,13 +37,13 @@ Includes a router, testing utils, performance utils, more.
   - [Other](doc/EXTRA.md)
 - [Testing](doc/TESTING.md)
 - [Live Examples & Demos](https://japgolly.github.io/scalajs-react/)
-- [Changelogs](doc/changelog) — [**v3.0.0** (Latest)](doc/changelog/3.0.0.md)
+- [Changelogs](doc/changelog) — [**v4.1.0** (Latest)](doc/changelog/4.1.0.md)
 
 
 ##### External Resources
 
 * Tutorials / Blogs
-  * [Scala, React, and SSR](https://blog.shipreq.com/post/scala_react_and_ssr_part_1)
+  * [Scala, React, and SSR](https://japgolly.github.io/blog/posts/2020/scala-react-and-ssr-part-1/)
   * [Scala.js and React: Building an Application for the Web](https://scala-bility.blogspot.com/2015/05/scalajs-and-react-building-application.html)
 
 * Templates
