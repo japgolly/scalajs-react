@@ -57,6 +57,7 @@ object ExamplesScala extends ExampleCollection {
   case object Ajax2          extends Example("AJAX (2)",           "ajax-2",            AjaxExample2           .content)
   case object Suspense       extends Example("Suspense",           "suspense",          SuspenseExample        .content)
   case object CatsEffect     extends Example("Cats Effect",        "cats-effect",       CatsEffectExample      .content)
+  case object Todo2          extends Example("Todo List",          "todo-2",            TodoExample2           .content)
 
   override val values = Vector[Example](
     CallbackOpt,
@@ -69,5 +70,6 @@ object ExamplesScala extends ExampleCollection {
     Ajax2,
     Suspense,
     CatsEffect,
+    Todo2,
   ).sortBy(_.title)
 }
