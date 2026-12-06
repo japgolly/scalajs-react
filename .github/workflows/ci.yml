@@ -21,10 +21,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - java: 18.0.1
+          - java: 17
             scala: 2
             node: 24.10.0
-          - java: 11.0.15
+          - java: 11
             scala: 3
             node: 18.20.8
     name: Scala v${{ matrix.scala }} / Java v${{ matrix.java }} / Node v${{ matrix.node }}
@@ -38,7 +38,7 @@ jobs:
       - name: Setup Scala
         uses: japgolly/setup-everything-scala@v4.1
         with:
-          java-version: adoptium@1.${{ matrix.java }}
+          java-version: corretto:${{ matrix.java }}
           jsdom-version: 26.1.0
           node-version: ${{ matrix.node }}
 

@@ -36,9 +36,6 @@ object TodoExample2 {
   def atVectorIndex[A](idx: Int) =
     Lens[Vector[A], A](_ apply idx)(a => _.updated(idx, a))
 
-  private val newFormMarker =
-    VdomAttr.devOnly("data-new-form") := 1
-
   final class Backend($: BackendScope[Unit, State]) {
 
     def render(s: State): VdomElement = {
@@ -64,8 +61,7 @@ object TodoExample2 {
       val save: Option[Callback] =
         trimmed map createNewItem
 
-      <.div(
-        newFormMarker,
+      <.form(
         <.input.text(
           ^.value := text,
           ^.onChange ==> updateNewText),
